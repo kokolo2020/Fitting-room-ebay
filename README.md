@@ -11,5 +11,8 @@ Fitting Room is a phone-first workspace for photographing clothing, recording it
 
 The browser does not publish to eBay. Drafts remain in this browser’s IndexedDB; this public repository contains source code only, not your data or credentials. See [PREVIEW.md](PREVIEW.md) to run it locally.
 
+## Voice Capture
+After photos, dictate length, chest, shoulder, sleeve and neck in that order or name a field to correct. Condition, USD item price and buyer shipping can follow as labeled fields. Review exactly what was heard, then apply and save. The browser’s voice service may process speech remotely; this app does not save audio or the transcript. Use your keyboard’s microphone or type if the browser’s voice button is unavailable.
+
 ## eBay integration prerequisites
 Test against eBay Sandbox before adding any production publishing. Use server-side seller OAuth, the right seller permissions and marketplace, and saved shipping, payment, and return policies for the real ship-from location. Keep listing IDs and reconciliation state before retrying any interrupted publish. Use [eBay Product Research](https://www.ebay.com/help/selling/selling-tools/product-research?id=4853) for actual sold prices; automatic sold-data access is separate and restricted.

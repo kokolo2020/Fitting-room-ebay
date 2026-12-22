@@ -1,3 +1,4 @@
+import {measurementOrder,parseCapture} from './voice.js';
 import {specs,makeListing,listingText,makeListingZip} from './capture.js';
 const $ = (s, root=document) => root.querySelector(s);
 const form=$('#item-form'), notes=$('#notice'), photoInput=$('#photos');
@@ -29,7 +30,7 @@ function renderPhotos(){
 }
 function switchTab(name){for(const url of urls)URL.revokeObjectURL(url);urls=[];for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==name;for(const b of document.querySelectorAll('nav button')){if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(name==='listings')refresh().catch(()=>show('Could not read your local drafts.'));if(name==='capture')renderPhotos();if(name==='insights'){choice=null;renderComparisons();}}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>switchTab(b.dataset.tab);
-form.elements.kind.onchange=()=>{measures(values());for(const n of document.querySelectorAll('[data-kind]'))n.hidden=n.dataset.kind!==form.elements.kind.value;review();};
+form.elements.kind.onchange=()=>{measures(values());for(const n of document.querySelectorAll('[data-kind]'))n.hidden=n.dataset.kind!==form.elements.kind.value;updateVoiceOrder();review();};
 function addPhotos(input){
   const chosen=[...input.files];let skipped=0,total=photos.reduce((x,y)=>x+y.size,0);
   for(const f of chosen){
@@ -39,7 +40,7 @@ function addPhotos(input){
   input.value='';renderPhotos();show(skipped?skipped+' photo(s) skipped. Use JPEG, PNG or WebP, up to 12 MB each, 24 photos and 100 MB total.':'Photos added. Choose a main photo.');
 }
 for(const input of [photoInput,$('#camera')])input.onchange=()=>addPhotos(input);
-function reset(){current=null;photos=[];main=0;form.reset();form.elements.kind.onchange();offerFields();renderPhotos();}
+function reset(){current=null;photos=[];main=0;form.reset();resetVoice();form.elements.kind.onchange();offerFields();renderPhotos();}
 $('#clear').onclick=()=>{reset();show('New item ready.');};
 const safeURL=id=>'https://www.ebay.com/itm/'+id;
 const lookup=item=>[item.brand,item.design,item.size||item.tag,item.condition.startsWith('Pre-owned')?'pre-owned':item.condition].filter(Boolean).join(' ');
@@ -92,5 +93,64 @@ function saveComparison(query,input,ceiling){
   localStorage.setItem('fitting-room-sourcing',JSON.stringify(data));
   renderComparisons();
 }
+const voiceText=$('#voice-text'), voiceReview=$('#voice-review'), voiceStatus=$('#voice-status'), voiceApply=$('#voice-apply'), voiceGuide=$('#voice-guide'), voiceStart=$('#voice-start'), voiceStop=$('#voice-stop');
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+const extraNames={condition:'Condition',price:'Buy It Now (USD)',shipping:'Buyer shipping (USD)',tag:'Tag size'};
+let recognition=null, guideIndex=-1;
+const voiceFields=()=>measurementOrder[form.elements.kind.value];
+function updateVoiceOrder(){
+  $('#voice-order').replaceChildren(...voiceFields().map(([k,label])=>el('li',label+' (cm)')));
+  guideIndex=-1;voiceGuide.textContent='Guide me one field at a time';voicePreview();
+}
+function resetVoice(){
+  if(recognition){const active=recognition;recognition=null;active.abort();}
+  voiceStart.disabled=!Speech;voiceStop.hidden=true;voiceText.value='';guideIndex=-1;
+  voiceStatus.textContent=Speech?'You can also type or use your keyboard’s microphone.':'This browser does not offer built-in dictation. Use your keyboard microphone in “What I said”, or type the values.';
+}
+function voicePreview(){
+  const raw=voiceText.value.trim();voiceReview.hidden=!raw;
+  const result=raw?parseCapture(raw,form.elements.kind.value,voiceFields()[guideIndex]?.[0]):{values:{}};
+  voiceApply.disabled=!raw||!!result.error||!Object.keys(result.values).length;
+  const names={...Object.fromEntries(voiceFields()),...extraNames};
+  voiceReview.replaceChildren(el('p',result.error||Object.entries(result.values).map(([key,value])=>names[key]+': '+value+(key in extraNames?'':' cm')).join(' · ')));
+  return result;
+}
+voiceText.addEventListener('input',voicePreview);
+function nextGuide(){
+ const step=voiceFields()[guideIndex];voiceText.value='';voicePreview();
+ if(!step){guideIndex=-1;voiceGuide.textContent='Guide me one field at a time';voiceStatus.textContent='Measurements complete. You can now dictate condition, price and shipping together.';return;}
+ voiceStatus.textContent='Step '+(guideIndex+2)+': '+step[1]+' in centimetres. Say or type just the number, then apply it.';
+ voiceGuide.textContent='Exit guided mode';
+}
+voiceGuide.onclick=()=>{
+ if(guideIndex>=0){guideIndex=-1;voiceGuide.textContent='Guide me one field at a time';voiceStatus.textContent='Say all five numbers in order, or name any field.';voicePreview();return;}
+ if(voiceText.value.trim()){voiceStatus.textContent='Apply or clear the current transcript before switching modes.';return;}
+ guideIndex=0;nextGuide();
+};
+voiceApply.onclick=()=>{
+ const result=voicePreview();if(result.error||!Object.keys(result.values).length)return;
+ const target=voiceFields()[guideIndex]?.[0];
+ for(const [key,value] of Object.entries(result.values))form.elements[key].value=value;
+ review();voiceStatus.textContent='Fields updated. Review the draft before saving.';
+ voiceText.value='';voicePreview();
+ if(target&&target in result.values){guideIndex++;nextGuide();}
+};
+voiceStart.onclick=()=>{
+ if(!Speech||recognition)return;
+ if(voiceText.value.trim()){voiceStatus.textContent='Apply or clear the current transcript before recording another.';return;}
+ const rec=new Speech();recognition=rec;rec.lang='en-US';rec.interimResults=true;rec.continuous=false;let received=false, problem='';
+ voiceStart.disabled=true;voiceStop.hidden=false;voiceApply.disabled=true;
+ rec.onstart=()=>{voiceStatus.textContent=guideIndex<0?'Listening. Speak the measurements in order, or name the fields.':'Listening for '+voiceFields()[guideIndex][1]+'.';};
+ rec.onresult=e=>{if(recognition!==rec)return;voiceText.value=Array.from(e.results,r=>r[0]?.transcript||'').join(' ');received=Array.from(e.results).some(r=>r.isFinal);};
+ rec.onerror=e=>{problem=e.error==='not-allowed'?'Microphone access was not allowed. Use the keyboard microphone or type.':'Voice did not finish. Try again, or use the keyboard microphone.';};
+ rec.onend=()=>{
+   if(recognition!==rec)return;
+   recognition=null;voiceStart.disabled=false;voiceStop.hidden=true;voicePreview();
+   voiceStatus.textContent=problem||(received?'Review what I heard, then tap Apply to draft.':'No final speech received. Review any text or try again.');
+ };
+ try{rec.start();}catch{recognition=null;voiceStart.disabled=false;voiceStop.hidden=true;voiceStatus.textContent='Could not start the microphone. Use keyboard dictation or type.';}
+};
+voiceStop.onclick=()=>recognition?.stop();
+resetVoice();
 form.elements.kind.onchange();offerFields();review();window.addEventListener('pagehide',()=>urls.forEach(URL.revokeObjectURL));
 
