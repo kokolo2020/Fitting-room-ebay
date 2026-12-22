@@ -130,7 +130,7 @@ voiceGuide.onclick=()=>{
 voiceApply.onclick=()=>{
  const result=voicePreview();if(result.error||!Object.keys(result.values).length)return;
  const target=voiceFields()[guideIndex]?.[0];
- for(const [key,value] of Object.entries(result.values))form.elements[key].value=value;
+ for(const [key,value] of Object.entries(result.values))form.elements.namedItem(key).value=String(value);
  review();voiceStatus.textContent='Fields updated. Review the draft before saving.';
  voiceText.value='';voicePreview();
  if(target&&target in result.values){guideIndex++;nextGuide();}
